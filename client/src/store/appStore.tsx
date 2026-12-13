@@ -109,7 +109,13 @@ interface StoreContextValue {
   toggleFavChannel: (url: string) => boolean;
   isFavChannel: (url: string) => boolean;
   recordHistory: (entry: Omit<HistoryEntry, 'time' | 'pos' | 'dur' | 'posEpisode' | 'posAt' | 'done'>) => void;
-  savePlaybackPosition: (title: string, episode: string, posMs: number, durMs: number) => void;
+  savePlaybackPosition: (
+    title: string,
+    episode: string,
+    posMs: number,
+    durMs: number,
+    meta?: { id?: string; type?: 'movie' | 'series'; tmdb?: string; anime?: boolean; image?: string; site?: string; siteUrl?: string }
+  ) => void;
   removeHistoryEntry: (title: string) => void;
   recordIptvHistory: (ch: ChannelItem) => void;
   togglePinIptv: (pin: IptvPin) => boolean;
@@ -253,24 +259,54 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     });
   };
 
-  const savePlaybackPosition = (title: string, episode: string, posMs: number, durMs: number) => {
+  const savePlaybackPosition = (
+    title: string,
+    episode: string,
+    posMs: number,
+    durMs: number,
+    meta?: { id?: string; type?: 'movie' | 'series'; tmdb?: string; anime?: boolean; image?: string; site?: string; siteUrl?: string }
+  ) => {
     const key = normalizeTitleKey(title);
     if (!key) return;
     setState((prev) => {
-      const idx = prev.history.findIndex((h) => normalizeTitleKey(h.title) === key);
-      if (idx < 0) return prev;
+      const idx = prev.history.findIndex((h) => (meta?.id && h.id === meta.id) || normalizeTitleKey(h.title) === key);
       const done = durMs > 0 && posMs > durMs - 120_000;
-      const nextPos = done || posMs < 10_000 ? 0 : posMs;
+      const nextPos = done || posMs < 3_000 ? 0 : posMs;
+      if (idx < 0) {
+        const created: HistoryEntry = {
+          site: meta?.site || 'Orso Stream',
+          siteUrl: meta?.siteUrl || '',
+          title,
+          url: meta?.siteUrl || '',
+          image: meta?.image || '',
+          episode,
+          time: Date.now(),
+          pos: nextPos,
+          dur: durMs,
+          posEpisode: episode,
+          posAt: Date.now(),
+          done,
+          id: meta?.id || '',
+          type: meta?.type || '',
+          tmdb: meta?.tmdb || '',
+          anime: Boolean(meta?.anime)
+        };
+        return { ...prev, history: [created, ...prev.history].slice(0, 60) };
+      }
       const copy = [...prev.history];
       copy[idx] = {
         ...copy[idx],
+        time: Date.now(),
+        episode: episode || copy[idx].episode,
         pos: nextPos,
         dur: durMs,
         posEpisode: episode,
         posAt: Date.now(),
         done
       };
-      return { ...prev, history: copy };
+      // Move updated item to front of Continue Watching
+      const [updated] = copy.splice(idx, 1);
+      return { ...prev, history: [updated, ...copy] };
     });
   };
 

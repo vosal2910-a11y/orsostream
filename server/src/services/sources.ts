@@ -174,6 +174,15 @@ export async function initSources(): Promise<void> {
     config = { indexes: [], sources: [] };
   }
 
+  // Auto-seed official AnantPlay index on fresh start or Render ephemeral disk reset
+  if (config.indexes.length === 0) {
+    try {
+      await addIndex(DEFAULT_INDEX_URL, true);
+    } catch {
+      // retry lazily on first API call if network was temporarily unavailable
+    }
+  }
+
   // Zero idle intervals on Render: lazy TTL refresh runs on demand via maybeRefreshSources()
 }
 
@@ -406,6 +415,9 @@ export async function readSourceLangData(s: SourceItem): Promise<string> {
 }
 
 export async function getSitesData(): Promise<{ rows: Record<string, SiteEntry[]>; languages: Record<string, SiteEntry[]> }> {
+  if (config.indexes.length === 0) {
+    await addIndex(DEFAULT_INDEX_URL, true).catch(() => undefined);
+  }
   if (sitesCache) return sitesCache;
   const rows: Record<string, SiteEntry[]> = {};
   for (const cat of CAT_ORDER) rows[cat] = [];

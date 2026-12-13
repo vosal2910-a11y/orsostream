@@ -155,6 +155,25 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
     lastX: 0
   });
   const hudTimer = useRef<number | null>(null);
+  const lastSavedAtRef = useRef(0);
+
+  const persistProgressNow = () => {
+    const v = videoRef.current;
+    if (!v || request.isLive) return;
+    const dur = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+    const cur = Number.isFinite(v.currentTime) ? v.currentTime : 0;
+    if (cur <= 0 && dur <= 0) return;
+    const epTag = request.season && request.episode ? `S${request.season} E${request.episode}` : '';
+    savePlaybackPosition(request.title, epTag, cur * 1000, dur * 1000, {
+      id: request.imdb,
+      type: request.mediaType,
+      tmdb: request.tmdb,
+      anime: request.anime,
+      image: request.poster,
+      site: request.siteName,
+      siteUrl: request.siteUrl
+    });
+  };
 
   const resetHudTimer = () => {
     if (hudTimer.current) clearTimeout(hudTimer.current);
@@ -253,14 +272,19 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
 
     resetHudTimer();
 
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') persistProgressNow();
+    };
+    window.addEventListener('pagehide', persistProgressNow);
+    document.addEventListener('visibilitychange', onHide);
+
     return () => {
       cancelled = true;
+      persistProgressNow();
+      window.removeEventListener('pagehide', persistProgressNow);
+      document.removeEventListener('visibilitychange', onHide);
       hlsRef.current?.destroy();
       if (hudTimer.current) clearTimeout(hudTimer.current);
-      if (video.duration && !request.isLive) {
-        const epTag = request.season && request.episode ? `S${request.season} E${request.episode}` : '';
-        savePlaybackPosition(request.title, epTag, video.currentTime * 1000, video.duration * 1000);
-      }
     };
   }, [request.streamUrl]);
 
@@ -293,7 +317,7 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
     }
   }, [state.settings.volumeBoost, state.settings.dialogBoost]);
 
-  // Handle timeupdate, auto-skip, 80% tracker scrobble
+  // Handle timeupdate, periodic progress save (5s), auto-skip, 80% tracker scrobble
   const onTimeUpdate = () => {
     const v = videoRef.current;
     if (!v) return;
@@ -301,6 +325,11 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
     setDuration(v.duration || 0);
     if (v.buffered.length > 0) {
       setBufferedEnd(v.buffered.end(v.buffered.length - 1));
+    }
+    const now = Date.now();
+    if (!request.isLive && now - lastSavedAtRef.current > 5000) {
+      lastSavedAtRef.current = now;
+      persistProgressNow();
     }
     const posMs = v.currentTime * 1000;
     const durMs = (v.duration || 0) * 1000;
@@ -549,7 +578,10 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
         crossOrigin="anonymous"
         style={{ objectFit: zoom, filter: `brightness(${brightness})` }}
         onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
+        onPause={() => {
+          setPlaying(false);
+          persistProgressNow();
+        }}
         onTimeUpdate={onTimeUpdate}
       >
         {vttBlobUrl && <track kind="subtitles" src={vttBlobUrl} srcLang={subSearchLang} label="Subtitles" default />}
