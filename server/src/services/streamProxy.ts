@@ -1,43 +1,25 @@
-import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
 import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { DEFAULT_UA } from '../utils/http.js';
+import { assertSafePublicUrl, sealProxyToken, unsealProxyToken } from '../utils/security.js';
 
-export interface StreamSession {
-  id: string;
-  headers: Record<string, string>;
-  createdAt: number;
+export function buildProxiedUrl(url: string, headers: Record<string, string> = {}): { proxiedUrl: string; isHls: boolean } {
+  const isHls = /\.m3u8(\?|$)/i.test(url) || url.includes('m3u8');
+  const token = sealProxyToken(url, headers);
+  const endpoint = isHls ? '/api/proxy/m3u8' : '/api/proxy/seg';
+  return { proxiedUrl: `${endpoint}?t=${encodeURIComponent(token)}`, isHls };
 }
 
-const sessions = new Map<string, StreamSession>();
-
-// Cleanup old proxy sessions after 12h
-setInterval(() => {
-  const cutoff = Date.now() - 12 * 3600 * 1000;
-  for (const [id, s] of sessions.entries()) {
-    if (s.createdAt < cutoff) sessions.delete(id);
-  }
-}, 3600_000);
-
-export function createStreamSession(headers: Record<string, string> = {}): string {
-  const id = crypto.randomBytes(8).toString('hex');
-  sessions.set(id, { id, headers, createdAt: Date.now() });
-  return id;
-}
-
-export function getStreamSession(id?: string): Record<string, string> {
-  if (!id) return {};
-  return sessions.get(id)?.headers ?? {};
-}
-
-function buildUpstreamHeaders(req: Request, sessionHeaders: Record<string, string>, includeRange = true): Record<string, string> {
+function buildUpstreamHeaders(req: Request, saved: Record<string, string> | undefined, includeRange: boolean): Record<string, string> {
   const out: Record<string, string> = {
-    'User-Agent': sessionHeaders['user-agent'] || sessionHeaders['User-Agent'] || DEFAULT_UA
+    'User-Agent': saved?.['user-agent'] || DEFAULT_UA
   };
-  for (const [k, v] of Object.entries(sessionHeaders)) {
-    const lk = k.toLowerCase();
-    if (['referer', 'origin', 'cookie', 'authorization', 'x-requested-with'].includes(lk)) {
-      out[k] = v;
+  if (saved) {
+    for (const [k, v] of Object.entries(saved)) {
+      if (['referer', 'origin', 'cookie', 'authorization'].includes(k) && v) {
+        out[k] = v;
+      }
     }
   }
   if (includeRange && typeof req.headers.range === 'string') {
@@ -54,93 +36,109 @@ function resolveRelative(base: string, rel: string): string {
   }
 }
 
-export function rewriteM3u8(content: string, baseUrl: string, sid: string): string {
+export function rewriteM3u8Stateless(content: string, baseUrl: string, savedHeaders?: Record<string, string>): string {
   const lines = content.split(/\r?\n/);
-  const out: string[] = [];
+  const out: string[] = new Array(lines.length);
 
-  const toProxy = (rawUrl: string, isManifest: boolean) => {
+  const seal = (rawUrl: string, isManifest: boolean) => {
     const abs = resolveRelative(baseUrl, rawUrl);
-    const endpoint = isManifest || /\.m3u8(\?|$)/i.test(abs) ? '/api/proxy/m3u8' : '/api/proxy/seg';
-    return `${endpoint}?sid=${encodeURIComponent(sid)}&url=${encodeURIComponent(abs)}`;
+    const manifest = isManifest || /\.m3u8(\?|$)/i.test(abs);
+    const token = sealProxyToken(abs, savedHeaders);
+    return `${manifest ? '/api/proxy/m3u8' : '/api/proxy/seg'}?t=${encodeURIComponent(token)}`;
   };
 
-  let expectVariantUrl = false;
-  for (const line of lines) {
+  let expectVariant = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     const trimmed = line.trim();
     if (!trimmed) {
-      out.push(line);
+      out[i] = line;
       continue;
     }
-    if (trimmed.startsWith('#')) {
-      if (trimmed.startsWith('#EXT-X-STREAM-INF')) {
-        expectVariantUrl = true;
-      }
-      // Rewrite URI="..." attributes inside #EXT-X-KEY, #EXT-X-MAP, #EXT-X-MEDIA, #EXT-X-I-FRAME-STREAM-INF
-      const rewritten = line.replace(/URI="([^"]+)"/g, (_, uri: string) => {
-        const isManifest = trimmed.startsWith('#EXT-X-MEDIA') || trimmed.startsWith('#EXT-X-I-FRAME-STREAM-INF');
-        return `URI="${toProxy(uri, isManifest)}"`;
-      });
-      out.push(rewritten);
+    if (trimmed.charCodeAt(0) === 35) {
+      if (trimmed.startsWith('#EXT-X-STREAM-INF')) expectVariant = true;
+      out[i] = line.includes('URI="')
+        ? line.replace(/URI="([^"]+)"/g, (_, uri: string) =>
+            `URI="${seal(uri, trimmed.startsWith('#EXT-X-MEDIA') || trimmed.startsWith('#EXT-X-I-FRAME-STREAM-INF'))}"`
+          )
+        : line;
     } else {
-      out.push(toProxy(trimmed, expectVariantUrl));
-      expectVariantUrl = false;
+      out[i] = seal(trimmed, expectVariant);
+      expectVariant = false;
     }
   }
   return out.join('\n');
 }
 
 export async function handleProxyM3u8(req: Request, res: Response): Promise<void> {
-  const url = String(req.query.url ?? '');
-  const sid = String(req.query.sid ?? '');
-  if (!/^https?:\/\//i.test(url)) {
-    res.status(400).send('Invalid URL');
+  const token = String(req.query.t ?? '');
+  const payload = unsealProxyToken(token);
+  if (!payload) {
+    res.status(403).send('Invalid or expired stream token');
     return;
   }
+
+  const ac = new AbortController();
+  const timeout = setTimeout(() => ac.abort(), 18_000);
+  res.on('close', () => ac.abort());
+
   try {
-    const headers = buildUpstreamHeaders(req, getStreamSession(sid), false);
-    const upstream = await fetch(url, {
-      headers,
+    await assertSafePublicUrl(payload.u);
+    const upstream = await fetch(payload.u, {
+      headers: buildUpstreamHeaders(req, payload.h, false),
       redirect: 'follow',
-      signal: AbortSignal.timeout(20000)
+      signal: ac.signal
     });
+    if (upstream.url && upstream.url !== payload.u) {
+      await assertSafePublicUrl(upstream.url);
+    }
     if (!upstream.ok) {
+      await upstream.body?.cancel().catch(() => undefined);
       res.status(upstream.status).send(`Upstream HTTP ${upstream.status}`);
       return;
     }
-    const finalUrl = upstream.url || url;
     const text = await upstream.text();
+    if (text.length > 4 * 1024 * 1024) {
+      res.status(502).send('Manifest too large');
+      return;
+    }
     res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Access-Control-Allow-Origin', '*');
-    if (text.trim().startsWith('#EXTM3U')) {
-      res.send(rewriteM3u8(text, finalUrl, sid));
-    } else {
-      res.send(text);
-    }
+    res.send(text.trim().startsWith('#EXTM3U') ? rewriteM3u8Stateless(text, upstream.url || payload.u, payload.h) : text);
   } catch (err) {
-    res.status(502).send(`Proxy error: ${(err as Error).message}`);
+    if (!res.headersSent) res.status(502).send(`Proxy error: ${(err as Error).message}`);
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
 export async function handleProxySegment(req: Request, res: Response): Promise<void> {
-  const url = String(req.query.url ?? '');
-  const sid = String(req.query.sid ?? '');
-  const downloadName = typeof req.query.download === 'string' ? req.query.download : '';
-  if (!/^https?:\/\//i.test(url)) {
-    res.status(400).send('Invalid URL');
+  const token = String(req.query.t ?? '');
+  const payload = unsealProxyToken(token);
+  if (!payload) {
+    res.status(403).send('Invalid or expired stream token');
     return;
   }
+  const downloadName = typeof req.query.download === 'string' ? req.query.download : '';
+
+  const ac = new AbortController();
+  const timeout = setTimeout(() => ac.abort(), 30_000);
+  res.on('close', () => ac.abort());
+
   try {
-    const headers = buildUpstreamHeaders(req, getStreamSession(sid), true);
-    const upstream = await fetch(url, {
-      headers,
+    await assertSafePublicUrl(payload.u);
+    const upstream = await fetch(payload.u, {
+      headers: buildUpstreamHeaders(req, payload.h, true),
       redirect: 'follow',
-      signal: AbortSignal.timeout(30000)
+      signal: ac.signal
     });
+    if (upstream.url && upstream.url !== payload.u) {
+      await assertSafePublicUrl(upstream.url);
+    }
 
     res.status(upstream.status);
-    const copyHeaders = ['content-type', 'content-length', 'content-range', 'accept-ranges'];
-    for (const h of copyHeaders) {
+    for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
       const val = upstream.headers.get(h);
       if (val) res.setHeader(h, val);
     }
@@ -148,21 +146,21 @@ export async function handleProxySegment(req: Request, res: Response): Promise<v
       res.setHeader('Accept-Ranges', 'bytes');
     }
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'private, max-age=120');
     if (downloadName) {
-      res.setHeader('Content-Disposition', `attachment; filename="${downloadName.replace(/[^a-zA-Z0-9._-]/g, '_')}"`);
+      res.setHeader('Content-Disposition', `attachment; filename="${downloadName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120)}"`);
     }
 
     if (!upstream.body) {
       res.end();
       return;
     }
+
     const nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
-    nodeStream.on('error', () => {
-      if (!res.headersSent) res.status(502);
-      res.end();
-    });
-    nodeStream.pipe(res);
+    await pipeline(nodeStream, res).catch(() => undefined);
   } catch (err) {
     if (!res.headersSent) res.status(502).send(`Segment proxy error: ${(err as Error).message}`);
+  } finally {
+    clearTimeout(timeout);
   }
 }

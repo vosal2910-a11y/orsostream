@@ -3,9 +3,14 @@ services:
     name: orso-stream
     runtime: node
     plan: free
-    buildCommand: npm install && npm --prefix server install --omit=optional && npm --prefix client install && npm run build
+    autoDeploy: true
+    buildCommand: npm --prefix server install && npm --prefix client install && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV
         value: production
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=384 --dns-result-order=ipv4first
+      - key: PROXY_SECRET
+        generateValue: true

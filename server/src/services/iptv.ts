@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DATA_DIR, SOURCES_DIR } from '../utils/cache.js';
 import { ANDROID_UA, fetchText } from '../utils/http.js';
+import { assertSafePublicUrl } from '../utils/security.js';
 import { getAddedSources, readSourceData, readSourceLangData } from './sources.js';
 
 const IPTV_MINE_FILE = path.join(DATA_DIR, 'iptv-mine.json');
@@ -291,6 +292,7 @@ export async function checkChannelSweep(force = false): Promise<{ sweeping: bool
         slice.map(async (ch) => {
           let ok = false;
           try {
+            await assertSafePublicUrl(ch.url);
             const res = await fetch(ch.url, {
               method: 'GET',
               headers: { 'User-Agent': ch.ua || ANDROID_UA, ...(ch.ref ? { Referer: ch.ref } : {}) },
@@ -382,6 +384,7 @@ export function buildStalkerAccount(portal: string, macRaw: string): string | nu
 
 async function stalkerCall(api: string, mac: string, token: string | null, query: string): Promise<unknown> {
   const url = `${api}?${query}&JsHttpRequest=1-xml`;
+  await assertSafePublicUrl(url);
   const headers: Record<string, string> = {
     'User-Agent': STALKER_UA,
     'X-User-Agent': 'Model: MAG250; Link: WiFi',

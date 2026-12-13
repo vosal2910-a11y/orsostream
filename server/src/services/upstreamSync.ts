@@ -88,13 +88,24 @@ export async function initUpstreamSync(): Promise<void> {
   }
   cachedStatus.scriptsReady = SCRIPT_NAMES.every((n) => scriptCache.has(n));
 
-  // Initial sync in background
+  // Initial sync in background (lazy TTL checks handle subsequent updates with zero idle timers on Render)
   void syncScripts();
   void checkUpstreamUpdates();
+}
 
-  // Periodic background updates matching AnantPlay/android (1h release check, 6h scripts)
-  setInterval(() => void checkUpstreamUpdates(), 3600_000);
-  setInterval(() => void syncScripts(), 6 * 3600_000);
+let lastCheckTs = 0;
+let lastScriptSyncTs = 0;
+
+export function maybeTriggerLazyUpstreamSync(): void {
+  const now = Date.now();
+  if (now - lastCheckTs > 3600_000) {
+    lastCheckTs = now;
+    void checkUpstreamUpdates();
+  }
+  if (now - lastScriptSyncTs > 6 * 3600_000) {
+    lastScriptSyncTs = now;
+    void syncScripts();
+  }
 }
 
 export async function syncScripts(baseUrl = DEFAULT_SCRIPTS_BASE): Promise<boolean> {

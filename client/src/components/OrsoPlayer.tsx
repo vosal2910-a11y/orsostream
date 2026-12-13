@@ -1,4 +1,4 @@
-import Hls from 'hls.js';
+import type HlsType from 'hls.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Airplay,
@@ -115,7 +115,7 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
 
   const rootRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
-  const hlsRef = useRef<Hls | null>(null);
+  const hlsRef = useRef<HlsType | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const gainNodeRef = useRef<GainNode | null>(null);
 
@@ -180,26 +180,31 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
       void video.play().catch(() => setPlaying(false));
     };
 
+    let cancelled = false;
     if (isM3u8 && video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = url;
       video.addEventListener('loadedmetadata', applyStart, { once: true });
-    } else if (isM3u8 && Hls.isSupported()) {
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: Boolean(request.isLive),
-        maxBufferLength: 30
-      });
-      hlsRef.current = hls;
-      hls.loadSource(url);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
-        setHlsLevels(
-          data.levels.map((l, idx) => ({
-            idx,
-            label: l.height ? `${l.height}p` : `Track ${idx + 1}`
-          }))
-        );
-        applyStart();
+    } else if (isM3u8) {
+      // Dynamically load hls.js only on non-Safari browsers (iOS Safari skips 598KB completely)
+      void import('hls.js').then(({ default: Hls }) => {
+        if (cancelled || !Hls.isSupported()) return;
+        const hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: Boolean(request.isLive),
+          maxBufferLength: 30
+        });
+        hlsRef.current = hls;
+        hls.loadSource(url);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
+          setHlsLevels(
+            data.levels.map((l, idx) => ({
+              idx,
+              label: l.height ? `${l.height}p` : `Track ${idx + 1}`
+            }))
+          );
+          applyStart();
+        });
       });
     } else {
       video.src = url;
@@ -247,6 +252,7 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
     resetHudTimer();
 
     return () => {
+      cancelled = true;
       hlsRef.current?.destroy();
       if (hudTimer.current) clearTimeout(hudTimer.current);
       if (video.duration && !request.isLive) {

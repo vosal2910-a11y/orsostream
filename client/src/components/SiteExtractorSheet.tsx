@@ -34,16 +34,15 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
   const { state } = useStore();
   const lang = state.settings.uiLang;
   const [ext, setExt] = useState<ExtractionState | null>(null);
+  const [loading, setLoading] = useState(true);
   const [manualUrl, setManualUrl] = useState('');
 
   useEffect(() => {
     let cancelled = false;
-    let pollId: number | null = null;
-    let sessionId = '';
-
+    setLoading(true);
     void (async () => {
       try {
-        const started = await api.startExtraction({
+        const res = await api.startExtraction({
           url: targetUrl,
           siteName,
           query,
@@ -54,43 +53,20 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
           adBlock: state.settings.adBlock
         });
         if (cancelled) return;
-        sessionId = started.id;
-        setExt(started);
-
-        if (started.bestStream) {
-          onStreamFound(started);
-          return;
-        }
-
-        if (started.playwrightAvailable) {
-          pollId = window.setInterval(async () => {
-            try {
-              const s = await api.pollExtraction(sessionId);
-              if (cancelled) return;
-              setExt(s);
-              if (s.bestStream) {
-                if (pollId) clearInterval(pollId);
-                onStreamFound(s);
-              } else if (['cloudflare_blocked', 'manual_required', 'failed'].includes(s.status)) {
-                if (pollId) clearInterval(pollId);
-              }
-            } catch {
-              // ignore
-            }
-          }, 800);
+        setExt(res);
+        setLoading(false);
+        if (res.bestStream) {
+          onStreamFound(res);
         }
       } catch {
-        // fallback manual
+        if (!cancelled) setLoading(false);
       }
     })();
 
     return () => {
       cancelled = true;
-      if (pollId) clearInterval(pollId);
     };
   }, [targetUrl]);
-
-  const isWorking = ext && ['starting', 'loading', 'searching', 'playing'].includes(ext.status);
 
   return (
     <div className="sheet-backdrop" onClick={onClose}>
@@ -121,12 +97,12 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
             marginBottom: 14
           }}
         >
-          {isWorking ? (
+          {loading ? (
             <>
-              <div style={{ fontSize: 28, marginBottom: 8 }}>{state.settings.loadingCats ? '🐱' : '⏳'}</div>
-              <div style={{ fontWeight: 700, marginBottom: 4 }}>{ext?.stepMessage || 'Caricamento…'}</div>
+              <div style={{ fontSize: 28, marginBottom: 8 }}>{state.settings.loadingCats ? '🐱' : '⚡'}</div>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>Estrazione nativa zero-browser…</div>
               <div style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
-                Estrazione automatica stream HLS & blocco pubblicità attivi
+                Analisi embed, unpack statico sicuro & blocco ads HaGeZi
               </div>
             </>
           ) : (
@@ -134,12 +110,10 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
               <div style={{ fontWeight: 700, marginBottom: 6 }}>
                 {ext?.status === 'cloudflare_blocked'
                   ? 'Verifica Cloudflare richiesta sul sito'
-                  : ext?.playwrightAvailable === false
-                    ? 'Modalità browser diretto'
-                    : ext?.stepMessage || 'Pronto per apertura diretta'}
+                  : ext?.stepMessage || 'Pronto per apertura diretta'}
               </div>
               <div style={{ fontSize: '0.8rem', color: 'var(--muted)', lineHeight: 1.4 }}>
-                Apri il sito su Safari iOS oppure incolla qui il link diretto dello stream (.m3u8 / .mp4) per riprodurlo in OrsoPlayer con AirPlay e sottotitoli.
+                Apri il sito su Safari iOS oppure incolla qui il link dello stream (.m3u8 / .mp4) per riprodurlo in OrsoPlayer con AirPlay e sottotitoli.
               </div>
             </>
           )}

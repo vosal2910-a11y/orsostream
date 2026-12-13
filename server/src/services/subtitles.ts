@@ -234,8 +234,9 @@ export async function fetchAndConvertSubtitle(opts: {
   });
 
   let rawBytes = buf;
+  const MAX_SUB_BYTES = 5 * 1024 * 1024;
   if (rawBytes[0] === 0x1f && rawBytes[1] === 0x8b) {
-    rawBytes = zlib.gunzipSync(rawBytes);
+    rawBytes = zlib.gunzipSync(rawBytes, { maxOutputLength: MAX_SUB_BYTES });
   } else if (rawBytes[0] === 0x50 && rawBytes[1] === 0x4b && rawBytes[2] === 0x03 && rawBytes[3] === 0x04) {
     const zip = new AdmZip(rawBytes);
     const entries = zip.getEntries().filter((e) => !e.isDirectory && /\.(srt|ass|ssa|vtt)$/i.test(e.entryName));
@@ -248,6 +249,7 @@ export async function fetchAndConvertSubtitle(opts: {
       picked = entries.find((ent) => re.test(ent.entryName)) ?? entries[0];
     }
     rawBytes = picked.getData();
+    if (rawBytes.byteLength > MAX_SUB_BYTES) throw new Error('Subtitle exceeds 5MB cap');
   }
 
   const decoded = decodeBuffer(rawBytes, opts.encoding ?? '', normalizeLangCode(opts.lang ?? 'eng'));

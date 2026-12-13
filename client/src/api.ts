@@ -1,18 +1,48 @@
 import type { ChannelItem, SiteEntry, SportsEvent, TitleItem } from './types';
 
-async function req<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers || {})
-    }
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(errText || `HTTP ${res.status}`);
+const getCache = new Map<string, { ts: number; val: unknown }>();
+const inflight = new Map<string, Promise<unknown>>();
+
+async function req<T>(url: string, init?: RequestInit, ttlMs = 0): Promise<T> {
+  const isGet = !init?.method || init.method.toUpperCase() === 'GET';
+  if (isGet && ttlMs > 0) {
+    const hit = getCache.get(url);
+    if (hit && Date.now() - hit.ts < ttlMs) return hit.val as T;
   }
-  return (await res.json()) as T;
+  const run = async (): Promise<T> => {
+    const res = await fetch(url, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(init?.headers || {})
+      }
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(errText || `HTTP ${res.status}`);
+    }
+    const data = (await res.json()) as T;
+    if (isGet && ttlMs > 0) {
+      if (getCache.size > 120) {
+        const oldest = getCache.keys().next().value;
+        if (oldest) getCache.delete(oldest);
+      }
+      getCache.set(url, { ts: Date.now(), val: data });
+    }
+    return data;
+  };
+  if (isGet) {
+    const pending = inflight.get(url);
+    if (pending) return pending as Promise<T>;
+    const p = run().finally(() => inflight.delete(url));
+    inflight.set(url, p);
+    return p;
+  }
+  return run();
+}
+
+export function clearClientApiCache(): void {
+  getCache.clear();
 }
 
 export const api = {
@@ -54,7 +84,7 @@ export const api = {
       rows: Record<string, SiteEntry[]>;
       languages: Record<string, SiteEntry[]>;
       deeplinks: Record<string, Record<string, unknown>>;
-    }>('/api/sites'),
+    }>('/api/sites', undefined, 120_000),
 
   resolveSiteUrl: (siteUrl: string, key: 'movie' | 'tv' | 'episode' | 'anime', vars: Record<string, string>) =>
     req<{ url: string | null; rules: Record<string, unknown> | null }>('/api/sites/resolve', {
@@ -68,11 +98,13 @@ export const api = {
       languages: string[];
       services: Array<{ id: string; name: string; color: string }>;
       aioRows: Array<{ type: string; id: string; name: string }>;
-    }>(`/api/catalog/meta?region=${encodeURIComponent(region)}&aioUrl=${encodeURIComponent(aioUrl)}`),
+    }>(`/api/catalog/meta?region=${encodeURIComponent(region)}&aioUrl=${encodeURIComponent(aioUrl)}`, undefined, 300_000),
 
   catalogList: (type: 'movie' | 'series', extra: string, region: string, aioUrl = '') =>
     req<{ items: TitleItem[] }>(
-      `/api/catalog/list?type=${type}&extra=${encodeURIComponent(extra)}&region=${encodeURIComponent(region)}&aioUrl=${encodeURIComponent(aioUrl)}`
+      `/api/catalog/list?type=${type}&extra=${encodeURIComponent(extra)}&region=${encodeURIComponent(region)}&aioUrl=${encodeURIComponent(aioUrl)}`,
+      undefined,
+      extra.startsWith('search=') ? 60_000 : 300_000
     ),
 
   brands: (platform: string) =>
@@ -84,15 +116,17 @@ export const api = {
         groups: Array<{ id: string; name: string }>;
         titles: TitleItem[];
       }>;
-    }>(`/api/catalog/brands?platform=${encodeURIComponent(platform)}`),
+    }>(`/api/catalog/brands?platform=${encodeURIComponent(platform)}`, undefined, 600_000),
 
   titleDetail: (type: 'movie' | 'series', id: string, region: string, aioUrl = '') =>
     req<{ title: TitleItem }>(
-      `/api/catalog/title/${type}/${encodeURIComponent(id)}?region=${encodeURIComponent(region)}&aioUrl=${encodeURIComponent(aioUrl)}`
+      `/api/catalog/title/${type}/${encodeURIComponent(id)}?region=${encodeURIComponent(region)}&aioUrl=${encodeURIComponent(aioUrl)}`,
+      undefined,
+      300_000
     ),
 
   recs: (type: 'movie' | 'series', id: string) =>
-    req<{ items: TitleItem[] }>(`/api/catalog/recs/${type}/${encodeURIComponent(id)}`),
+    req<{ items: TitleItem[] }>(`/api/catalog/recs/${type}/${encodeURIComponent(id)}`, undefined, 600_000),
 
   skips: (tmdb: string, imdb: string, anime: boolean, season = 0, episode = 0) =>
     req<{ skips: Array<{ kind: 'intro' | 'recap' | 'credits' | 'preview'; startMs: number; endMs: number }> }>(

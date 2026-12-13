@@ -174,18 +174,29 @@ export async function initSources(): Promise<void> {
     config = { indexes: [], sources: [] };
   }
 
-  // Background refresh cycles matching AnantPlay/android
-  setInterval(() => {
-    void refreshAllSources('events');
-  }, EVENTS_REFRESH_MS);
+  // Zero idle intervals on Render: lazy TTL refresh runs on demand via maybeRefreshSources()
+}
 
-  setInterval(() => {
-    void refreshAllSources('deeplinks');
-  }, LINKS_REFRESH_MS);
+let lastEventsRefresh = 0;
+let lastLinksRefresh = 0;
+let lastFullRefresh = 0;
 
-  setInterval(() => {
+export function maybeRefreshSources(): void {
+  if (config.sources.length === 0) return;
+  const now = Date.now();
+  if (now - lastFullRefresh > REFRESH_MS) {
+    lastFullRefresh = now;
     void refreshAllSources();
-  }, REFRESH_MS);
+    return;
+  }
+  if (now - lastLinksRefresh > LINKS_REFRESH_MS) {
+    lastLinksRefresh = now;
+    void refreshAllSources('deeplinks');
+  }
+  if (now - lastEventsRefresh > EVENTS_REFRESH_MS) {
+    lastEventsRefresh = now;
+    void refreshAllSources('events');
+  }
 }
 
 async function fetchSourceFile(url: string, filePath: string, kind: string): Promise<boolean> {

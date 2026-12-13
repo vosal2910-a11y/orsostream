@@ -1,21 +1,22 @@
-import React, { useRef, useState } from 'react';
+import React, { Suspense, lazy, useRef, useState } from 'react';
 import { Clapperboard, Flame, Home, Radio, Search, Settings, ShieldAlert, Trophy, Tv } from 'lucide-react';
-import { api } from './api';
-import { BrowseTabView } from './components/BrowseTabView';
+import { api, clearClientApiCache } from './api';
 import { HomeView } from './components/HomeView';
-import { IptvView } from './components/IptvView';
-import { MatureView } from './components/MatureView';
-import { OrsoPlayer } from './components/OrsoPlayer';
-import { PlatformModal } from './components/PlatformModal';
 import { PosterCard } from './components/PosterCard';
-import { SearchView } from './components/SearchView';
-import { SettingsView } from './components/SettingsView';
-import { SiteExtractorSheet } from './components/SiteExtractorSheet';
-import { SportsView } from './components/SportsView';
-import { TitleDetailView } from './components/TitleDetailView';
 import { t } from './i18n';
 import { StoreProvider, useStore } from './store/appStore';
 import type { PlayRequest, SiteEntry, TitleItem } from './types';
+
+const BrowseTabView = lazy(() => import('./components/BrowseTabView').then((m) => ({ default: m.BrowseTabView })));
+const IptvView = lazy(() => import('./components/IptvView').then((m) => ({ default: m.IptvView })));
+const MatureView = lazy(() => import('./components/MatureView').then((m) => ({ default: m.MatureView })));
+const OrsoPlayer = lazy(() => import('./components/OrsoPlayer').then((m) => ({ default: m.OrsoPlayer })));
+const PlatformModal = lazy(() => import('./components/PlatformModal').then((m) => ({ default: m.PlatformModal })));
+const SearchView = lazy(() => import('./components/SearchView').then((m) => ({ default: m.SearchView })));
+const SettingsView = lazy(() => import('./components/SettingsView').then((m) => ({ default: m.SettingsView })));
+const SiteExtractorSheet = lazy(() => import('./components/SiteExtractorSheet').then((m) => ({ default: m.SiteExtractorSheet })));
+const SportsView = lazy(() => import('./components/SportsView').then((m) => ({ default: m.SportsView })));
+const TitleDetailView = lazy(() => import('./components/TitleDetailView').then((m) => ({ default: m.TitleDetailView })));
 
 type TabKey = 'home' | 'movies' | 'tv' | 'sports' | 'anime' | 'iptv' | 'mature';
 
@@ -167,63 +168,65 @@ const AppInner: React.FC = () => {
 
       {/* Main Active Tab */}
       <main>
-        {tab === 'home' && (
-          <HomeView
-            onOpenTitle={setActiveTitle}
-            onOpenSite={handleOpenSite}
-            onOpenMoreGrid={(h, tp, ex) => void openMoreGrid(h, tp, ex)}
-            onOpenPlatform={(id, name, color) => setPlatformModal({ id, name, color })}
-            onSwitchTab={(tKey) => setTab(tKey as TabKey)}
-            onOpenSettings={() => setShowSettings(true)}
-            onLongPressSite={setSiteSheet}
-            onToast={showToast}
-            refreshTick={refreshTick}
-          />
-        )}
-        {tab === 'movies' && (
-          <BrowseTabView
-            mode="movies"
-            onOpenTitle={setActiveTitle}
-            onOpenPlatform={(id, name, color) => setPlatformModal({ id, name, color })}
-            onOpenMoreGrid={(h, tp, ex) => void openMoreGrid(h, tp, ex)}
-            onOpenSite={handleOpenSite}
-            onToast={showToast}
-          />
-        )}
-        {tab === 'tv' && (
-          <BrowseTabView
-            mode="tv"
-            onOpenTitle={setActiveTitle}
-            onOpenPlatform={(id, name, color) => setPlatformModal({ id, name, color })}
-            onOpenMoreGrid={(h, tp, ex) => void openMoreGrid(h, tp, ex)}
-            onOpenSite={handleOpenSite}
-            onToast={showToast}
-          />
-        )}
-        {tab === 'sports' && <SportsView onOpenSite={handleOpenSite} />}
-        {tab === 'anime' && (
-          <BrowseTabView
-            mode="anime"
-            onOpenTitle={setActiveTitle}
-            onOpenPlatform={(id, name, color) => setPlatformModal({ id, name, color })}
-            onOpenMoreGrid={(h, tp, ex) => void openMoreGrid(h, tp, ex)}
-            onOpenSite={handleOpenSite}
-            onToast={showToast}
-          />
-        )}
-        {tab === 'iptv' && <IptvView onPlay={setPlayRequest} onToast={showToast} />}
-        {tab === 'mature' && adultActive && (
-          <MatureView
-            onOpenSite={handleOpenSite}
-            onOpenTitle={setActiveTitle}
-            onPlay={setPlayRequest}
-            onLock={() => {
-              setAdultSession(false);
-              setTab('home');
-            }}
-            onToast={showToast}
-          />
-        )}
+        <Suspense fallback={<div style={{ padding: 20, color: 'var(--muted)' }}>…</div>}>
+          {tab === 'home' && (
+            <HomeView
+              onOpenTitle={setActiveTitle}
+              onOpenSite={handleOpenSite}
+              onOpenMoreGrid={(h, tp, ex) => void openMoreGrid(h, tp, ex)}
+              onOpenPlatform={(id, name, color) => setPlatformModal({ id, name, color })}
+              onSwitchTab={(tKey) => setTab(tKey as TabKey)}
+              onOpenSettings={() => setShowSettings(true)}
+              onLongPressSite={setSiteSheet}
+              onToast={showToast}
+              refreshTick={refreshTick}
+            />
+          )}
+          {tab === 'movies' && (
+            <BrowseTabView
+              mode="movies"
+              onOpenTitle={setActiveTitle}
+              onOpenPlatform={(id, name, color) => setPlatformModal({ id, name, color })}
+              onOpenMoreGrid={(h, tp, ex) => void openMoreGrid(h, tp, ex)}
+              onOpenSite={handleOpenSite}
+              onToast={showToast}
+            />
+          )}
+          {tab === 'tv' && (
+            <BrowseTabView
+              mode="tv"
+              onOpenTitle={setActiveTitle}
+              onOpenPlatform={(id, name, color) => setPlatformModal({ id, name, color })}
+              onOpenMoreGrid={(h, tp, ex) => void openMoreGrid(h, tp, ex)}
+              onOpenSite={handleOpenSite}
+              onToast={showToast}
+            />
+          )}
+          {tab === 'sports' && <SportsView onOpenSite={handleOpenSite} />}
+          {tab === 'anime' && (
+            <BrowseTabView
+              mode="anime"
+              onOpenTitle={setActiveTitle}
+              onOpenPlatform={(id, name, color) => setPlatformModal({ id, name, color })}
+              onOpenMoreGrid={(h, tp, ex) => void openMoreGrid(h, tp, ex)}
+              onOpenSite={handleOpenSite}
+              onToast={showToast}
+            />
+          )}
+          {tab === 'iptv' && <IptvView onPlay={setPlayRequest} onToast={showToast} />}
+          {tab === 'mature' && adultActive && (
+            <MatureView
+              onOpenSite={handleOpenSite}
+              onOpenTitle={setActiveTitle}
+              onPlay={setPlayRequest}
+              onLock={() => {
+                setAdultSession(false);
+                setTab('home');
+              }}
+              onToast={showToast}
+            />
+          )}
+        </Suspense>
       </main>
 
       {/* Native iOS Bottom Tab Bar */}
@@ -260,59 +263,61 @@ const AppInner: React.FC = () => {
         )}
       </nav>
 
-      {/* Title Detail Overlay */}
-      {activeTitle && (
-        <TitleDetailView
-          initialTitle={activeTitle}
-          onClose={() => setActiveTitle(null)}
-          onOpenTitle={setActiveTitle}
-          onWatch={(opts) => void handleWatchTitle(opts)}
-          onToast={showToast}
-        />
-      )}
+      {/* Lazy Overlays */}
+      <Suspense fallback={null}>
+        {activeTitle && (
+          <TitleDetailView
+            initialTitle={activeTitle}
+            onClose={() => setActiveTitle(null)}
+            onOpenTitle={setActiveTitle}
+            onWatch={(opts) => void handleWatchTitle(opts)}
+            onToast={showToast}
+          />
+        )}
 
-      {/* Search Overlay */}
-      {showSearch && (
-        <SearchView
-          onClose={() => setShowSearch(false)}
-          onOpenTitle={(title) => {
-            setShowSearch(false);
-            setActiveTitle(title);
-          }}
-          onOpenSite={(site) => {
-            setShowSearch(false);
-            handleOpenSite(site);
-          }}
-          onPlay={(req) => {
-            setShowSearch(false);
-            setPlayRequest(req);
-          }}
-          onToast={showToast}
-        />
-      )}
+        {showSearch && (
+          <SearchView
+            onClose={() => setShowSearch(false)}
+            onOpenTitle={(title) => {
+              setShowSearch(false);
+              setActiveTitle(title);
+            }}
+            onOpenSite={(site) => {
+              setShowSearch(false);
+              handleOpenSite(site);
+            }}
+            onPlay={(req) => {
+              setShowSearch(false);
+              setPlayRequest(req);
+            }}
+            onToast={showToast}
+          />
+        )}
 
-      {/* Settings Overlay */}
-      {showSettings && (
-        <SettingsView
-          onClose={() => setShowSettings(false)}
-          onToast={showToast}
-          onDataChanged={() => setRefreshTick((n) => n + 1)}
-        />
-      )}
+        {showSettings && (
+          <SettingsView
+            onClose={() => setShowSettings(false)}
+            onToast={showToast}
+            onDataChanged={() => {
+              clearClientApiCache();
+              setRefreshTick((n) => n + 1);
+            }}
+          />
+        )}
 
-      {/* Platform Modal */}
-      {platformModal && (
-        <PlatformModal
-          platformId={platformModal.id}
-          platformName={platformModal.name}
-          color={platformModal.color}
-          onClose={() => setPlatformModal(null)}
-          onOpenTitle={(title) => {
-            setPlatformModal(null);
-            setActiveTitle(title);
-          }}
-        />
-      )}
+        {platformModal && (
+          <PlatformModal
+            platformId={platformModal.id}
+            platformName={platformModal.name}
+            color={platformModal.color}
+            onClose={() => setPlatformModal(null)}
+            onOpenTitle={(title) => {
+              setPlatformModal(null);
+              setActiveTitle(title);
+            }}
+          />
+        )}
+      </Suspense>
 
       {/* More Grid Modal */}
       {moreGrid && (
@@ -384,103 +389,103 @@ const AppInner: React.FC = () => {
         </div>
       )}
 
-      {/* Site Extractor Sheet */}
-      {extractorState && (
-        <SiteExtractorSheet
-          siteName={extractorState.site.name}
-          targetUrl={extractorState.targetUrl}
-          titleName={extractorState.title?.name}
-          poster={extractorState.title?.poster}
-          query={extractorState.targetUrl === extractorState.site.url ? extractorState.title?.name : undefined}
-          season={extractorState.season}
-          episode={extractorState.episode}
-          audio={extractorState.audio}
-          onClose={() => setExtractorState(null)}
-          onStreamFound={(ext) => {
-            const cur = extractorState;
-            setExtractorState(null);
-            if (!ext.bestStream) return;
-            setPlayRequest({
-              streamUrl: ext.bestStream.proxiedUrl,
-              directUrl: ext.bestStream.url,
-              title: cur.title?.name || cur.site.name,
-              poster: cur.title?.poster,
-              imdb: cur.title?.id,
-              tmdb: cur.title?.tmdb,
-              mediaType: cur.title?.type,
-              anime: cur.title?.anime,
-              season: cur.season,
-              episode: cur.episode,
-              episodes: cur.title?.episodes,
-              siteName: cur.site.name,
-              siteUrl: cur.site.url,
-              pageUrl: cur.targetUrl,
-              extractionId: ext.id,
-              startPosSec: cur.startPosSec
-            });
-          }}
-          onManualPlay={(streamUrl) => {
-            const cur = extractorState;
-            setExtractorState(null);
-            setPlayRequest({
-              streamUrl,
-              title: cur.title?.name || cur.site.name,
-              poster: cur.title?.poster,
-              imdb: cur.title?.id,
-              tmdb: cur.title?.tmdb,
-              mediaType: cur.title?.type,
-              anime: cur.title?.anime,
-              season: cur.season,
-              episode: cur.episode,
-              episodes: cur.title?.episodes,
-              siteName: cur.site.name,
-              siteUrl: cur.site.url,
-              pageUrl: cur.targetUrl,
-              startPosSec: cur.startPosSec
-            });
-          }}
-        />
-      )}
-
-      {/* OrsoPlayer Fullscreen */}
-      {playRequest && (
-        <OrsoPlayer
-          request={playRequest}
-          onClose={() => setPlayRequest(null)}
-          onSelectEpisode={(s, e) => {
-            const prev = playRequest;
-            setPlayRequest(null);
-            if (activeTitle && prev.siteUrl) {
-              void handleWatchTitle({
-                title: activeTitle,
-                site: { name: prev.siteName || '', url: prev.siteUrl, mirrors: [], tagList: [], tags: '', group: '', pick: false, index: false, adult: false, key: '' },
-                season: s,
-                episode: e
+      <Suspense fallback={null}>
+        {extractorState && (
+          <SiteExtractorSheet
+            siteName={extractorState.site.name}
+            targetUrl={extractorState.targetUrl}
+            titleName={extractorState.title?.name}
+            poster={extractorState.title?.poster}
+            query={extractorState.targetUrl === extractorState.site.url ? extractorState.title?.name : undefined}
+            season={extractorState.season}
+            episode={extractorState.episode}
+            audio={extractorState.audio}
+            onClose={() => setExtractorState(null)}
+            onStreamFound={(ext) => {
+              const cur = extractorState;
+              setExtractorState(null);
+              if (!ext.bestStream) return;
+              setPlayRequest({
+                streamUrl: ext.bestStream.proxiedUrl,
+                directUrl: ext.bestStream.url,
+                title: cur.title?.name || cur.site.name,
+                poster: cur.title?.poster,
+                imdb: cur.title?.id,
+                tmdb: cur.title?.tmdb,
+                mediaType: cur.title?.type,
+                anime: cur.title?.anime,
+                season: cur.season,
+                episode: cur.episode,
+                episodes: cur.title?.episodes,
+                siteName: cur.site.name,
+                siteUrl: cur.site.url,
+                pageUrl: cur.targetUrl,
+                extractionId: ext.id,
+                startPosSec: cur.startPosSec
               });
-            }
-          }}
-          onSelectChannel={async (idx) => {
-            const ch = playRequest.channels?.[idx];
-            if (!ch) return;
-            recordIptvHistory(ch);
-            const res = await api.iptvResolve(ch.url, ch.ua, ch.ref);
-            setPlayRequest({
-              ...playRequest,
-              streamUrl: res.proxiedUrl,
-              directUrl: res.directUrl,
-              title: ch.name,
-              subtitle: ch.group || ch.source,
-              poster: ch.logo
-            });
-          }}
-          onSwitchToSite={() => {
-            const url = playRequest.pageUrl;
-            setPlayRequest(null);
-            if (url) window.open(url, '_blank', 'noopener,noreferrer');
-          }}
-          onToast={showToast}
-        />
-      )}
+            }}
+            onManualPlay={(streamUrl) => {
+              const cur = extractorState;
+              setExtractorState(null);
+              setPlayRequest({
+                streamUrl,
+                title: cur.title?.name || cur.site.name,
+                poster: cur.title?.poster,
+                imdb: cur.title?.id,
+                tmdb: cur.title?.tmdb,
+                mediaType: cur.title?.type,
+                anime: cur.title?.anime,
+                season: cur.season,
+                episode: cur.episode,
+                episodes: cur.title?.episodes,
+                siteName: cur.site.name,
+                siteUrl: cur.site.url,
+                pageUrl: cur.targetUrl,
+                startPosSec: cur.startPosSec
+              });
+            }}
+          />
+        )}
+
+        {playRequest && (
+          <OrsoPlayer
+            request={playRequest}
+            onClose={() => setPlayRequest(null)}
+            onSelectEpisode={(s, e) => {
+              const prev = playRequest;
+              setPlayRequest(null);
+              if (activeTitle && prev.siteUrl) {
+                void handleWatchTitle({
+                  title: activeTitle,
+                  site: { name: prev.siteName || '', url: prev.siteUrl, mirrors: [], tagList: [], tags: '', group: '', pick: false, index: false, adult: false, key: '' },
+                  season: s,
+                  episode: e
+                });
+              }
+            }}
+            onSelectChannel={async (idx) => {
+              const ch = playRequest.channels?.[idx];
+              if (!ch) return;
+              recordIptvHistory(ch);
+              const res = await api.iptvResolve(ch.url, ch.ua, ch.ref);
+              setPlayRequest({
+                ...playRequest,
+                streamUrl: res.proxiedUrl,
+                directUrl: res.directUrl,
+                title: ch.name,
+                subtitle: ch.group || ch.source,
+                poster: ch.logo
+              });
+            }}
+            onSwitchToSite={() => {
+              const url = playRequest.pageUrl;
+              setPlayRequest(null);
+              if (url) window.open(url, '_blank', 'noopener,noreferrer');
+            }}
+            onToast={showToast}
+          />
+        )}
+      </Suspense>
 
       {toastMsg && <div className="toast-pill">{toastMsg}</div>}
     </div>
