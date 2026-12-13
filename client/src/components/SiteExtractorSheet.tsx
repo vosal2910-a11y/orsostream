@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, Play, X } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Globe, Play, ShieldCheck, X } from 'lucide-react';
 import { api, type ExtractionState } from '../api';
 import { t } from '../i18n';
 import { useStore } from '../store/appStore';
@@ -36,6 +36,9 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
   const [ext, setExt] = useState<ExtractionState | null>(null);
   const [loading, setLoading] = useState(true);
   const [manualUrl, setManualUrl] = useState('');
+  const [inAppProxyUrl, setInAppProxyUrl] = useState<string | null>(null);
+  const [sniffedUrl, setSniffedUrl] = useState<string | null>(null);
+  const [sniffedReferer, setSniffedReferer] = useState<string>(targetUrl);
 
   useEffect(() => {
     let cancelled = false;
@@ -67,6 +70,83 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
       cancelled = true;
     };
   }, [targetUrl]);
+
+  // Listen for stream URLs sniffed by the in-app Ad-Free WebProxy iframe
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      const d = e.data;
+      if (!d || typeof d !== 'object') return;
+      if (d.type === 'orso_stream' && typeof d.url === 'string') {
+        setSniffedUrl(d.url);
+        if (typeof d.referer === 'string') setSniffedReferer(d.referer);
+      }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
+
+  const openInAppBrowser = async () => {
+    try {
+      const res = await api.getWebProxyUrl(targetUrl, targetUrl);
+      setInAppProxyUrl(res.proxyUrl);
+    } catch {
+      window.open(targetUrl, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  const launchSniffedInPlayer = async () => {
+    if (!sniffedUrl) return;
+    const prox = await api.createProxySession(sniffedUrl, { Referer: sniffedReferer });
+    onManualPlay(prox.proxiedUrl || sniffedUrl);
+  };
+
+  if (inAppProxyUrl) {
+    return (
+      <div className="full-overlay" style={{ zIndex: 90, paddingBottom: 0, display: 'flex', flexDirection: 'column' }}>
+        <div
+          style={{
+            padding: 'calc(8px + var(--safe-top)) 12px 8px',
+            background: 'rgba(14,12,19,0.95)',
+            borderBottom: '1px solid var(--line)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10
+          }}
+        >
+          <button className="icon-pill" onClick={() => setInAppProxyUrl(null)} type="button">
+            <ArrowLeft size={18} />
+          </button>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 700, fontSize: '0.9rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              {siteName} · Ad-Free
+            </div>
+            <div style={{ fontSize: '0.72rem', color: '#3ddc84', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <ShieldCheck size={12} /> Popup & AdBlock HaGeZi attivi
+            </div>
+          </div>
+          {sniffedUrl && (
+            <button
+              className="btn-primary"
+              style={{ padding: '8px 14px', fontSize: '0.82rem', borderRadius: 999 }}
+              onClick={() => void launchSniffedInPlayer()}
+              type="button"
+            >
+              <Play size={14} /> OrsoPlayer
+            </button>
+          )}
+          <button className="icon-pill" onClick={onClose} type="button">
+            <X size={18} />
+          </button>
+        </div>
+        <iframe
+          src={inAppProxyUrl}
+          title={siteName}
+          sandbox="allow-scripts allow-same-origin allow-forms"
+          style={{ flex: 1, width: '100%', border: 0, background: '#000' }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="sheet-backdrop" onClick={onClose}>
@@ -100,7 +180,7 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
           {loading ? (
             <>
               <div style={{ fontSize: 28, marginBottom: 8 }}>{state.settings.loadingCats ? '🐱' : '⚡'}</div>
-              <div style={{ fontWeight: 700, marginBottom: 4 }}>Estrazione nativa zero-browser…</div>
+              <div style={{ fontWeight: 700, marginBottom: 4 }}>Estrazione stream senza pubblicità…</div>
               <div style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
                 Analisi embed, unpack statico sicuro & blocco ads HaGeZi
               </div>
@@ -110,25 +190,30 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
               <div style={{ fontWeight: 700, marginBottom: 6 }}>
                 {ext?.status === 'cloudflare_blocked'
                   ? 'Verifica Cloudflare richiesta sul sito'
-                  : ext?.stepMessage || 'Pronto per apertura diretta'}
+                  : ext?.stepMessage || 'Pronto per apertura in-app'}
               </div>
               <div style={{ fontSize: '0.8rem', color: 'var(--muted)', lineHeight: 1.4 }}>
-                Apri il sito su Safari iOS oppure incolla qui il link dello stream (.m3u8 / .mp4) per riprodurlo in OrsoPlayer con AirPlay e sottotitoli.
+                Apri nel Browser Ad-Free integrato per avviare il video senza popup e passare subito a OrsoPlayer con sottotitoli.
               </div>
             </>
           )}
         </div>
 
         <div style={{ display: 'grid', gap: 10 }}>
+          <button className="btn-primary" onClick={() => void openInAppBrowser()} type="button">
+            <Globe size={16} />
+            Apri Browser Ad-Free in-app ({siteName})
+          </button>
+
           <a
             href={targetUrl}
             target="_blank"
             rel="noreferrer"
-            className="btn-primary"
+            className="btn-secondary"
             style={{ textDecoration: 'none' }}
           >
             <ExternalLink size={16} />
-            {t(lang, 'openSiteDirect')} ({siteName})
+            {t(lang, 'openSiteDirect')} (Safari)
           </a>
 
           <div style={{ display: 'flex', gap: 8 }}>

@@ -215,6 +215,12 @@ export const api = {
       body: JSON.stringify({ url, headers })
     }),
 
+  getWebProxyUrl: (url: string, referer?: string) =>
+    req<{ proxyUrl: string }>('/api/web-proxy/url', {
+      method: 'POST',
+      body: JSON.stringify({ url, referer })
+    }),
+
   simklNewCode: () => req<{ user_code: string; device_code: string; verification_uri: string; interval: number }>('/api/trackers/simkl/code', { method: 'POST' }),
   simklCheck: (deviceCode: string) => req<{ status: number; data: { access_token?: string; error?: string } }>('/api/trackers/simkl/check', { method: 'POST', body: JSON.stringify({ deviceCode }) }),
   simklScrobble: (payload: unknown) => req('/api/trackers/simkl/scrobble', { method: 'POST', body: JSON.stringify(payload) }),

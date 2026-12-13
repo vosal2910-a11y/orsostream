@@ -55,6 +55,7 @@ import {
   toggleMatureSources
 } from './services/sources.js';
 import { buildProxiedUrl, handleProxyM3u8, handleProxySegment } from './services/streamProxy.js';
+import { buildWebProxyUrl, handleWebProxy } from './services/webProxy.js';
 import { fetchAndConvertSubtitle, searchAllSubtitles } from './services/subtitles.js';
 import {
   anilistUpdateProgress,
@@ -493,6 +494,16 @@ async function bootstrap() {
 
   app.get('/api/proxy/m3u8', proxyLimiter, handleProxyM3u8);
   app.get('/api/proxy/seg', proxyLimiter, handleProxySegment);
+  app.get('/api/web-proxy', apiLimiter, handleWebProxy);
+  app.post('/api/web-proxy/url', apiLimiter, async (req, res) => {
+    try {
+      const url = String(req.body?.url || '');
+      await assertSafePublicUrl(url);
+      res.json({ proxyUrl: buildWebProxyUrl(url, typeof req.body?.referer === 'string' ? req.body.referer : undefined) });
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
 
   // ---- AdBlock ----
   app.post('/api/adblock/refresh', extractLimiter, async (_req, res) => {

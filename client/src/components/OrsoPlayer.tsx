@@ -7,6 +7,7 @@ import {
   Download,
   FastForward,
   Gauge,
+  Home,
   Layers,
   ListVideo,
   Maximize,
@@ -132,6 +133,7 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
 
   // Subtitles & Skips
   const [cues, setCues] = useState<VttCue[]>([]);
+  const [vttBlobUrl, setVttBlobUrl] = useState<string>('');
   const [subOffsetSec, setSubOffsetSec] = useState(0);
   const [skips, setSkips] = useState<Array<{ kind: 'intro' | 'recap' | 'credits' | 'preview'; startMs: number; endMs: number }>>([]);
   const [extState, setExtState] = useState<ExtractionState | null>(null);
@@ -518,6 +520,10 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
       if (!res.ok) throw new Error('Load failed');
       const vttText = await res.text();
       setCues(parseVttCues(vttText));
+      setVttBlobUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return URL.createObjectURL(new Blob([vttText], { type: 'text/vtt' }));
+      });
       setSheet(null);
       onToast('Sottotitoli caricati');
     } catch {
@@ -545,7 +551,9 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onTimeUpdate={onTimeUpdate}
-      />
+      >
+        {vttBlobUrl && <track kind="subtitles" src={vttBlobUrl} srcLang={subSearchLang} label="Subtitles" default />}
+      </video>
 
       {/* Subtitle Overlay */}
       {activeCueText && (
@@ -670,6 +678,9 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
           <button className="icon-pill" onClick={() => void togglePiP()} type="button" title="PiP">
             <PictureInPicture2 size={18} />
           </button>
+          <button className="icon-pill" onClick={onClose} type="button" title="Home">
+            <Home size={18} />
+          </button>
           <button className="icon-pill" onClick={() => void toggleFullscreen()} type="button" title="Fullscreen">
             <Maximize size={18} />
           </button>
@@ -793,7 +804,15 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
                   </button>
                 ))}
                 {cues.length > 0 && (
-                  <button className="btn-secondary" onClick={() => { setCues([]); setSheet(null); }} type="button">
+                  <button
+                    className="btn-secondary"
+                    onClick={() => {
+                      setCues([]);
+                      setVttBlobUrl('');
+                      setSheet(null);
+                    }}
+                    type="button"
+                  >
                     Disattiva sottotitoli
                   </button>
                 )}
