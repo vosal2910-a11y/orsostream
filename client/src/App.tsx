@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Clapperboard, Flame, Home, Radio, Search, Settings, ShieldAlert, Trophy, Tv } from 'lucide-react';
 import { api, clearClientApiCache } from './api';
 import { HomeView } from './components/HomeView';
@@ -48,6 +48,61 @@ const AppInner: React.FC = () => {
 
   // 10s logo hold to unlock 18+ for this session
   const holdTimer = useRef<number | null>(null);
+
+  // Native app-like Back navigation (iOS swipe-back & browser/hardware Back never exits while inside views/tabs)
+  const navDepth =
+    (tab !== 'home' ? 1 : 0) +
+    (activeTitle ? 1 : 0) +
+    (showSearch ? 1 : 0) +
+    (showSettings ? 1 : 0) +
+    (platformModal ? 1 : 0) +
+    (moreGrid ? 1 : 0) +
+    (siteSheet ? 1 : 0) +
+    (extractorState ? 1 : 0) +
+    (playRequest ? 1 : 0);
+
+  const pushedDepthRef = useRef(0);
+  const ignoreNextPopRef = useRef(0);
+  const closeTopLayerRef = useRef<() => void>(() => {});
+
+  closeTopLayerRef.current = () => {
+    if (playRequest) setPlayRequest(null);
+    else if (extractorState) setExtractorState(null);
+    else if (siteSheet) setSiteSheet(null);
+    else if (moreGrid) setMoreGrid(null);
+    else if (platformModal) setPlatformModal(null);
+    else if (showSettings) setShowSettings(false);
+    else if (showSearch) setShowSearch(false);
+    else if (activeTitle) setActiveTitle(null);
+    else if (tab !== 'home') setTab('home');
+  };
+
+  useEffect(() => {
+    while (pushedDepthRef.current < navDepth) {
+      pushedDepthRef.current += 1;
+      window.history.pushState({ orsoNav: pushedDepthRef.current }, '');
+    }
+    while (pushedDepthRef.current > navDepth) {
+      pushedDepthRef.current -= 1;
+      ignoreNextPopRef.current += 1;
+      window.history.back();
+    }
+  }, [navDepth]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      if (ignoreNextPopRef.current > 0) {
+        ignoreNextPopRef.current -= 1;
+        return;
+      }
+      if (pushedDepthRef.current > 0) {
+        pushedDepthRef.current -= 1;
+        closeTopLayerRef.current();
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
