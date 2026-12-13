@@ -55,7 +55,7 @@ import {
   toggleMatureSources
 } from './services/sources.js';
 import { buildProxiedUrl, handleProxyM3u8, handleProxySegment } from './services/streamProxy.js';
-import { buildWebProxyUrl, handleWebProxy } from './services/webProxy.js';
+import { buildWebProxyUrl, handleWebProxy, handleWebProxyRelay } from './services/webProxy.js';
 import { fetchAndConvertSubtitle, searchAllSubtitles } from './services/subtitles.js';
 import {
   anilistUpdateProgress,
@@ -495,6 +495,7 @@ async function bootstrap() {
   app.get('/api/proxy/m3u8', proxyLimiter, handleProxyM3u8);
   app.get('/api/proxy/seg', proxyLimiter, handleProxySegment);
   app.get('/api/web-proxy', apiLimiter, handleWebProxy);
+  app.all('/api/web-proxy/relay', proxyLimiter, handleWebProxyRelay);
   app.post('/api/web-proxy/url', apiLimiter, async (req, res) => {
     try {
       const url = String(req.body?.url || '');

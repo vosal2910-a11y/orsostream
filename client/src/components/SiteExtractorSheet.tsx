@@ -124,7 +124,7 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
               <ShieldCheck size={12} /> Popup & AdBlock HaGeZi attivi
             </div>
           </div>
-          {sniffedUrl && (
+          {sniffedUrl ? (
             <button
               className="btn-primary"
               style={{ padding: '8px 14px', fontSize: '0.82rem', borderRadius: 999 }}
@@ -133,6 +133,16 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
             >
               <Play size={14} /> OrsoPlayer
             </button>
+          ) : (
+            <a
+              href={targetUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="icon-pill"
+              title="Apri su Safari"
+            >
+              <ExternalLink size={16} />
+            </a>
           )}
           <button className="icon-pill" onClick={onClose} type="button">
             <X size={18} />
@@ -141,7 +151,7 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
         <iframe
           src={inAppProxyUrl}
           title={siteName}
-          sandbox="allow-scripts allow-same-origin allow-forms"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
           style={{ flex: 1, width: '100%', border: 0, background: '#000' }}
         />
       </div>
