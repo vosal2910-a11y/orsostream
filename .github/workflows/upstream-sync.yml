@@ -1,0 +1,41 @@
+name: Upstream Sync (AnantPlay/android)
+
+on:
+  schedule:
+    - cron: '0 */2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  check-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check AnantPlay/android for updates
+        id: check
+        run: node scripts/check-upstream.mjs --apply
+
+      - name: Open Pull Request if upstream updated
+        if: steps.check.outputs.has_update == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          commit-message: "chore(upstream): sync AnantPlay/android ${{ steps.check.outputs.latest_tag }}"
+          branch: "sync/anantplay-${{ steps.check.outputs.latest_tag }}"
+          title: "Upstream Update: AnantPlay/android ${{ steps.check.outputs.latest_tag }}"
+          body: |
+            Automated upstream update detected from `AnantPlay/android`.
+
+            - **Tag:** `${{ steps.check.outputs.latest_tag }}`
+            - **Commit:** `${{ steps.check.outputs.latest_commit }}`
+
+            See `UPSTREAM_CHANGELOG.md` for full upstream release notes.
+            Note: Live scripts (`frame.js`, `roles.js`, `spatnav.js`, `autosearch.js`), sites, events, and catalogs are already synced automatically at runtime by Orso Stream's backend.

@@ -1,0 +1,20 @@
+{
+  "name": "orso-stream",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Orso Stream - iOS-first Mobile WebApp & PWA powered by AnantPlay ecosystem with live upstream sync",
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c magenta,cyan \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "build": "npm --prefix client run build && npm --prefix server run build",
+    "start": "node server/dist/index.js",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix client run typecheck",
+    "check:upstream": "node scripts/check-upstream.mjs",
+    "install:browser": "npx --prefix server playwright install chromium"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

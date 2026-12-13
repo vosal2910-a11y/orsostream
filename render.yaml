@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: orso-stream
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm --prefix server install --omit=optional && npm --prefix client install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
