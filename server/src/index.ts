@@ -436,6 +436,9 @@ async function bootstrap() {
       });
       res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
       res.setHeader('Cache-Control', 'private, max-age=3600');
+      if (req.query.download === '1') {
+        res.setHeader('Content-Disposition', 'attachment; filename="subtitles.vtt"');
+      }
       res.send(vtt);
     } catch (err) {
       res.status(502).send(`Subtitle error: ${(err as Error).message}`);

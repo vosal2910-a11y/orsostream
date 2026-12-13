@@ -471,6 +471,7 @@ const AppInner: React.FC = () => {
                 });
               }
             }}
+            onToast={showToast}
             onClose={() => setExtractorState(null)}
             onStreamFound={(ext) => {
               const cur = extractorState;

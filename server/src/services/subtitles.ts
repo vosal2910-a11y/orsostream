@@ -28,6 +28,11 @@ const ISO2_TO_3: Record<string, string> = {
   id: 'ind', ja: 'jpn', ko: 'kor', zh: 'chi', ru: 'rus', tr: 'tur', nl: 'dut', pl: 'pol'
 };
 
+const ISO3_TO_2: Record<string, string> = {
+  eng: 'en', ita: 'it', spa: 'es', fre: 'fr', ger: 'de', por: 'pt', pob: 'pt', ara: 'ar',
+  hin: 'hi', ind: 'id', jpn: 'ja', kor: 'ko', chi: 'zh', rus: 'ru', tur: 'tr', dut: 'nl', pol: 'pl'
+};
+
 export function normalizeLangCode(code: string): string {
   const c = (code || '').trim().toLowerCase();
   if (c.length === 2) return ISO2_TO_3[c] ?? c;
@@ -89,24 +94,30 @@ async function searchStremioSubtitles(base: string, imdb: string, season: number
 }
 
 async function searchTheSubtitleDb(imdb: string, season: number, episode: number, lang: string): Promise<SubtitleResult[]> {
-  const ep = season > 0 && episode > 0 ? `?season=${season}&episode=${episode}` : '';
-  const url = `${TSDB_BASE}${imdb}${ep}`;
-  const txt = await fetchText(url, { timeoutMs: 8000 });
-  const arr = JSON.parse(txt) as Array<Record<string, unknown>>;
-  if (!Array.isArray(arr)) return [];
-  return arr
-    .filter((o) => !lang || normalizeLangCode(String(o.language ?? '')) === lang)
+  const iso2 = ISO3_TO_2[lang] ?? (lang.length === 2 ? lang : '');
+  if (!/^tt\d{1,10}$/.test(imdb) || !iso2) return [];
+  const ep = season > 0 && episode > 0 ? `/season/${season}/episode/${episode}` : '';
+  const url = `${TSDB_BASE}${imdb}${ep}?lang=${iso2}&limit=50`;
+  const txt = await fetchText(url, { timeoutMs: 9000 });
+  const items = JSON.parse(txt)?.subtitles?.items as Array<Record<string, unknown>> | undefined;
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((o) => {
+      const u = String(o.download_url ?? '');
+      const fmt = String(o.format ?? '').toLowerCase();
+      return u.startsWith('https://') && (!fmt || /^(srt|ass|ssa|vtt)$/.test(fmt));
+    })
     .map((o) => ({
-      url: String(o.download_url ?? o.url ?? ''),
-      lang: normalizeLangCode(String(o.language ?? lang)),
-      release: String(o.release ?? o.name ?? 'TheSubtitleDB'),
-      encoding: '',
+      url: String(o.download_url),
+      lang,
+      release: String(o.release_name ?? 'TheSubtitleDB'),
+      encoding: String(o.encoding ?? ''),
       source: 'TheSubtitleDB',
-      downloads: Number(o.downloads ?? 0),
-      hearingImpaired: Boolean(o.hi),
-      ai: Boolean(o.ai)
+      downloads: 0,
+      hearingImpaired: Boolean(o.hearing_impaired),
+      ai: Boolean(o.ai_transcribed || o.ai)
     }))
-    .filter((s) => s.url);
+    .sort((a, b) => Number(a.ai) - Number(b.ai));
 }
 
 async function searchSubDl(apiKey: string, imdb: string, season: number, episode: number, lang: string): Promise<SubtitleResult[]> {
