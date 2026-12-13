@@ -630,6 +630,12 @@ button {
   }
 }
 
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .toast-pill {
   position: fixed;
   bottom: calc(var(--tab-h) + var(--safe-bottom) + 16px);

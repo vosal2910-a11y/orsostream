@@ -120,6 +120,16 @@ export async function handleWebProxy(req: Request, res: Response): Promise<void>
     }
 
     let html = await upstream.text();
+    const cfMitigated = (upstream.headers.get('cf-mitigated') || '').toLowerCase();
+    if (
+      cfMitigated === 'challenge' ||
+      /just a moment|attention required|verify you are human|cf-turnstile|challenges\.cloudflare\.com/i.test(html.slice(0, 6000))
+    ) {
+      res.status(423).setHeader('Content-Type', 'text/html; charset=utf-8').send(
+        `<html><body style="margin:0;background:#0e0c13;color:#f4f2f7;font-family:system-ui;display:grid;place-items:center;height:100vh;padding:24px;text-align:center"><div><h3 style="margin:0 0 8px">Cloudflare ha bloccato l'IP del server</h3><p style="color:#9690a3;font-size:14px;max-width:360px">Questo sito richiede il tuo IP diretto. Usa il selettore Server in alto oppure apri il sito direttamente.</p></div></body></html>`
+      );
+      return;
+    }
     const baseTag = `<base href="${finalUrl.replace(/"/g, '&quot;')}">`;
     const sniffer = buildSnifferScript(finalUrl);
 

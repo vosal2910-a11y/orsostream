@@ -451,10 +451,26 @@ const AppInner: React.FC = () => {
             targetUrl={extractorState.targetUrl}
             titleName={extractorState.title?.name}
             poster={extractorState.title?.poster}
+            imdb={extractorState.title?.id}
+            tmdb={extractorState.title?.tmdb}
+            mediaType={extractorState.title?.type}
+            episodes={extractorState.title?.episodes}
             query={extractorState.targetUrl === extractorState.site.url ? extractorState.title?.name : undefined}
             season={extractorState.season}
             episode={extractorState.episode}
             audio={extractorState.audio}
+            onSelectEpisode={(s, e) => {
+              const cur = extractorState;
+              if (cur.title) {
+                void handleWatchTitle({
+                  title: cur.title,
+                  site: cur.site,
+                  season: s,
+                  episode: e,
+                  audio: cur.audio
+                });
+              }
+            }}
             onClose={() => setExtractorState(null)}
             onStreamFound={(ext) => {
               const cur = extractorState;

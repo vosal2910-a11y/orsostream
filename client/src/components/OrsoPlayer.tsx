@@ -122,6 +122,9 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
 
   const [hudVisible, setHudVisible] = useState(true);
   const [playing, setPlaying] = useState(true);
+  const [buffering, setBuffering] = useState(true);
+  const [playError, setPlayError] = useState<string>('');
+  const [reloadTick, setReloadTick] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [bufferedEnd, setBufferedEnd] = useState(0);
@@ -189,11 +192,14 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
 
     hlsRef.current?.destroy();
     hlsRef.current = null;
+    setBuffering(true);
+    setPlayError('');
 
     const url = request.streamUrl;
     const isM3u8 = url.includes('m3u8') || url.includes('/api/proxy/m3u8');
 
     const applyStart = () => {
+      setBuffering(false);
       if (request.startPosSec && request.startPosSec > 5 && !request.isLive) {
         video.currentTime = request.startPosSec;
         onToast(`Ripreso da ${formatTime(request.startPosSec)}`);
@@ -202,6 +208,7 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
     };
 
     let cancelled = false;
+    let recoveredOnce = false;
     if (isM3u8 && video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = url;
       video.addEventListener('loadedmetadata', applyStart, { once: true });
@@ -225,6 +232,16 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
             }))
           );
           applyStart();
+        });
+        hls.on(Hls.Events.ERROR, (_e, data) => {
+          if (!data.fatal) return;
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recoveredOnce) {
+            recoveredOnce = true;
+            hls.recoverMediaError();
+            return;
+          }
+          setBuffering(false);
+          setPlayError(data.details || 'Errore riproduzione stream HLS');
         });
       });
     } else {
@@ -286,7 +303,44 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
       hlsRef.current?.destroy();
       if (hudTimer.current) clearTimeout(hudTimer.current);
     };
-  }, [request.streamUrl]);
+  }, [request.streamUrl, reloadTick]);
+
+  // Desktop keyboard shortcuts + Blob URL cleanup on unmount
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const v = videoRef.current;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlay();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        seekBy(-10);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        seekBy(10);
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        void toggleFullscreen();
+      } else if ((e.key === 'm' || e.key === 'M') && v) {
+        v.muted = !v.muted;
+        onToast(v.muted ? 'Audio disattivato' : 'Audio attivo');
+      } else if (e.key === 'Escape') {
+        if (sheet) setSheet(null);
+        else onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [sheet]);
+
+  useEffect(() => {
+    return () => {
+      if (vttBlobUrl) URL.revokeObjectURL(vttBlobUrl);
+    };
+  }, [vttBlobUrl]);
 
   // Apply sound boost via WebAudio when boost > 0
   useEffect(() => {
@@ -575,17 +629,86 @@ export const OrsoPlayer: React.FC<OrsoPlayerProps> = ({
         className="player-video"
         playsInline
         autoPlay
-        crossOrigin="anonymous"
+        crossOrigin={request.streamUrl.startsWith('/api/') ? 'anonymous' : undefined}
         style={{ objectFit: zoom, filter: `brightness(${brightness})` }}
-        onPlay={() => setPlaying(true)}
+        onWaiting={() => setBuffering(true)}
+        onCanPlay={() => setBuffering(false)}
+        onPlaying={() => {
+          setPlaying(true);
+          setBuffering(false);
+          setPlayError('');
+        }}
         onPause={() => {
           setPlaying(false);
           persistProgressNow();
+        }}
+        onError={() => {
+          setBuffering(false);
+          setPlayError('Impossibile riprodurre questo flusso video');
         }}
         onTimeUpdate={onTimeUpdate}
       >
         {vttBlobUrl && <track kind="subtitles" src={vttBlobUrl} srcLang={subSearchLang} label="Subtitles" default />}
       </video>
+
+      {/* Buffering Spinner */}
+      {buffering && !playError && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            display: 'grid',
+            placeItems: 'center',
+            pointerEvents: 'none',
+            zIndex: 15
+          }}
+        >
+          <div
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: '50%',
+              border: '3px solid rgba(255,255,255,0.2)',
+              borderTopColor: 'var(--accent)',
+              animation: 'spin 0.8s linear infinite'
+            }}
+          />
+        </div>
+      )}
+
+      {/* Playback Error Recovery Overlay */}
+      {playError && (
+        <div
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 40,
+            background: 'rgba(14,12,19,0.9)',
+            display: 'grid',
+            placeItems: 'center',
+            padding: 24,
+            textAlign: 'center'
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div style={{ maxWidth: 340, display: 'grid', gap: 12 }}>
+            <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>{playError}</div>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button className="btn-primary" onClick={() => setReloadTick((n) => n + 1)} type="button">
+                Riprova
+              </button>
+              {request.pageUrl && (
+                <button className="btn-secondary" onClick={onSwitchToSite} type="button">
+                  Usa player del sito
+                </button>
+              )}
+              <button className="btn-secondary" onClick={onClose} type="button">
+                Chiudi
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Subtitle Overlay */}
       {activeCueText && (
