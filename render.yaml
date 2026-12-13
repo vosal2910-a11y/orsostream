@@ -4,13 +4,13 @@ services:
     runtime: node
     plan: free
     autoDeploy: true
-    buildCommand: npm --prefix server install && npm --prefix client install && npm run build
+    buildCommand: npm --prefix server install --include=dev && npm --prefix client install --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
+      - key: NODE_VERSION
+        value: 22.14.0
       - key: NODE_ENV
         value: production
-      - key: NODE_OPTIONS
-        value: --max-old-space-size=384 --dns-result-order=ipv4first
       - key: PROXY_SECRET
         generateValue: true
