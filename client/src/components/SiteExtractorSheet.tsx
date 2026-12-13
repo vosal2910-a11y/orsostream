@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ExternalLink, Link2, Play, ShieldCheck, SkipBack, SkipForward, X } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Link2, Play, Shield, ShieldOff, SkipBack, SkipForward, X } from 'lucide-react';
 import { api, type ExtractionState } from '../api';
 import { t } from '../i18n';
 import { useStore } from '../store/appStore';
@@ -49,9 +49,13 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
   const { state } = useStore();
   const lang = state.settings.uiLang;
 
-  const [checking, setChecking] = useState(true);
+  const isDirectMedia = /\.(m3u8|mp4|mpd)(\?|$)/i.test(targetUrl);
+  const hasCatalogIds = Boolean(tmdb || imdb);
+
+  const [checking, setChecking] = useState(isDirectMedia || !hasCatalogIds);
   const [ext, setExt] = useState<ExtractionState | null>(null);
   const [selectedServerIdx, setSelectedServerIdx] = useState(0);
+  const [sandboxOn, setSandboxOn] = useState(false);
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [manualUrl, setManualUrl] = useState('');
   const [sniffedUrl, setSniffedUrl] = useState<string | null>(null);
@@ -68,26 +72,40 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
       if (tmdb) {
         list.push({
           name: 'VidLink',
-          url: isSeries ? `https://vidlink.pro/tv/${tmdb}/${s}/${e}` : `https://vidlink.pro/movie/${tmdb}`
+          url: isSeries
+            ? `https://vidlink.pro/tv/${tmdb}/${s}/${e}?primaryColor=ff3b5c&autoplay=true`
+            : `https://vidlink.pro/movie/${tmdb}?primaryColor=ff3b5c&autoplay=true`
+        });
+        list.push({
+          name: 'VidFast',
+          url: isSeries
+            ? `https://vidfast.pro/tv/${tmdb}/${s}/${e}?theme=ff3b5c&autoPlay=true`
+            : `https://vidfast.pro/movie/${tmdb}?theme=ff3b5c&autoPlay=true`
         });
       }
       list.push({
+        name: 'NontonGo',
+        url: isSeries
+          ? `https://www.nontongo.win/embed/tv/${id}/${s}/${e}`
+          : `https://www.nontongo.win/embed/movie/${id}`
+      });
+      list.push({
         name: 'VidSrc',
         url: isSeries
-          ? `https://vidsrc.cc/v2/embed/tv/${imdb || tmdb}/${s}/${e}`
-          : `https://vidsrc.cc/v2/embed/movie/${imdb || tmdb}`
+          ? `https://vidsrc.me/embed/tv?${tmdb ? `tmdb=${tmdb}` : `imdb=${imdb}`}&season=${s}&episode=${e}`
+          : `https://vidsrc.me/embed/movie?${tmdb ? `tmdb=${tmdb}` : `imdb=${imdb}`}`
       });
       list.push({
-        name: 'AutoEmbed',
+        name: '2Embed',
         url: isSeries
-          ? `https://player.autoembed.cc/embed/tv/${id}/${s}/${e}`
-          : `https://player.autoembed.cc/embed/movie/${id}`
+          ? `https://www.2embed.cc/embedtv/${id}&s=${s}&e=${e}`
+          : `https://www.2embed.cc/embed/${id}`
       });
       list.push({
-        name: 'VidSrc.xyz',
+        name: 'MultiEmbed',
         url: isSeries
-          ? `https://vidsrc.xyz/embed/tv/${imdb || tmdb}/${s}/${e}`
-          : `https://vidsrc.xyz/embed/movie/${imdb || tmdb}`
+          ? `https://multiembed.mov/?video_id=${id}${tmdb ? '&tmdb=1' : ''}&s=${s}&e=${e}`
+          : `https://multiembed.mov/?video_id=${id}${tmdb ? '&tmdb=1' : ''}`
       });
     }
     list.push({ name: `Sito: ${siteName}`, url: targetUrl });
@@ -97,10 +115,18 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
   const activeServer = servers[selectedServerIdx] || servers[0];
 
   useEffect(() => {
-    let cancelled = false;
-    setChecking(true);
     setSelectedServerIdx(0);
     setSniffedUrl(null);
+
+    // For catalog titles (with tmdb/imdb), launch instantly (0ms) into the verified embed player
+    // instead of blocking on server-side extraction that Cloudflare blocks on Render.
+    if (hasCatalogIds && !isDirectMedia) {
+      setChecking(false);
+      return;
+    }
+
+    let cancelled = false;
+    setChecking(true);
 
     void (async () => {
       try {
@@ -128,7 +154,7 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [targetUrl, season, episode]);
+  }, [targetUrl, season, episode, hasCatalogIds, isDirectMedia]);
 
   useEffect(() => {
     const onMsg = (ev: MessageEvent) => {
@@ -217,8 +243,8 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
           <div style={{ fontWeight: 700, fontSize: '0.92rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {titleName || siteName} {season && episode ? `· S${season} E${episode}` : ''}
           </div>
-          <div style={{ fontSize: '0.72rem', color: '#3ddc84', display: 'flex', alignItems: 'center', gap: 4 }}>
-            <ShieldCheck size={12} /> Popup & Redirect Bloccati ({activeServer.name})
+          <div style={{ fontSize: '0.72rem', color: sandboxOn ? '#3ddc84' : 'var(--muted)' }}>
+            {activeServer.name} {sandboxOn ? '· Sandbox attivo' : '· Player integrato'}
           </div>
         </div>
         {sniffedUrl && (
@@ -231,6 +257,16 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
             <Play size={14} /> OrsoPlayer
           </button>
         )}
+        <button
+          className="icon-pill"
+          style={sandboxOn ? { background: 'rgba(61, 220, 132, 0.2)', color: '#3ddc84' } : undefined}
+          onClick={() => setSandboxOn((v) => !v)}
+          type="button"
+          title={sandboxOn ? 'Disattiva Blocca Popup (Sandbox)' : 'Attiva Blocca Popup (Sandbox)'}
+          aria-label="Blocca Popup"
+        >
+          {sandboxOn ? <Shield size={16} /> : <ShieldOff size={16} />}
+        </button>
         <button
           className="icon-pill"
           onClick={() => setShowPasteBox((v) => !v)}
@@ -299,16 +335,16 @@ export const SiteExtractorSheet: React.FC<SiteExtractorSheetProps> = ({
         </div>
       )}
 
-      {/* Popup-Blocked Sandbox Embed Frame (runs on user's residential IP -> bypasses Render datacenter Cloudflare blocks cleanly) */}
+      {/* Embedded Player Frame (no sandbox by default so VidLink/VidFast/VidSrc/NontonGo play immediately) */}
       <div style={{ flex: 1, position: 'relative', background: '#000' }}>
         <iframe
-          key={activeServer.url}
+          key={`${activeServer.url}-${sandboxOn ? 'sb' : 'full'}`}
           src={activeServer.url}
           title={activeServer.name}
-          sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"
+          sandbox={sandboxOn ? 'allow-scripts allow-same-origin allow-forms allow-presentation' : undefined}
           allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
           allowFullScreen
-          referrerPolicy="no-referrer"
+          referrerPolicy="origin"
           style={{ width: '100%', height: '100%', border: 0, display: 'block', background: '#000' }}
         />
       </div>
