@@ -1,11 +1,14 @@
 {
   "upstreamRepo": "AnantPlay/android",
-  "trackedTag": "v2.32.0",
-  "trackedVersion": "2.32.0",
-  "trackedCommit": "194314594ec86b8e1e9d985fc678aaff9d4b8f1a",
-  "lastCheckedAt": "2026-12-13T20:40:00.000Z",
+  "trackedTag": "v2.38.0",
+  "trackedVersion": "2.38.0",
+  "trackedCommit": "eea202f9703635127e6c33a82bcc11065c58113e",
+  "lastCheckedAt": "2027-01-01T23:23:57.641Z",
   "scriptsRepo": "AnantPlay/scripts",
   "indexRepo": "AnantPlay/index",
   "scraperRepo": "AnantPlay/scraper",
-  "sourcesRepo": "AnantPlay/sources"
+  "sourcesRepo": "AnantPlay/sources",
+  "latestTag": "v2.38.0",
+  "latestVersion": "2.38.0",
+  "latestCommit": "eea202f9703635127e6c33a82bcc11065c58113e"
 }
